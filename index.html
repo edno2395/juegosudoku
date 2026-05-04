@@ -1,0 +1,516 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<title>Sudoku PRO</title>
+
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+
+<style>
+body {
+    background: linear-gradient(135deg,#eef2f7,#f8fafc);
+    font-family: 'Segoe UI', sans-serif;
+}
+
+.container-app {
+    display: grid;
+    grid-template-columns: 1fr 320px;
+    gap: 20px;
+    max-width: 900px;
+    margin: auto;
+}
+
+.sudoku {
+    display: grid;
+    grid-template-columns: repeat(9,1fr);
+    gap: 4px;
+    background: white;
+    padding: 12px;
+    border-radius: 16px;
+    box-shadow: 0 10px 25px rgba(0,0,0,0.08);
+}
+
+.cell {
+    position: relative;
+    aspect-ratio:1;
+    border-radius:8px;
+    border:1px solid #e2e8f0;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    font-size:20px;
+    cursor:pointer;
+    transition:all .2s ease;
+}
+
+.cell.filled { animation: pop .25s ease; }
+
+@keyframes pop {
+    0% { transform: scale(.6); opacity:.3; }
+    100% { transform: scale(1); opacity:1; }
+}
+
+.cell.selected {
+    background:#3b82f6;
+    color:white;
+    transform:scale(1.1);
+}
+
+.cell.highlight { background:#dbeafe; }
+.cell.block { background:#eff6ff; }
+
+.cell.error {
+    background:#ef4444;
+    color:white;
+    animation: shake .3s;
+}
+
+@keyframes shake {
+    0%,100% { transform: translateX(0); }
+    25% { transform: translateX(-3px); }
+    75% { transform: translateX(3px); }
+}
+
+.notes {
+    position:absolute;
+    font-size:10px;
+    display:grid;
+    grid-template-columns:repeat(3,1fr);
+    width:100%;
+    height:100%;
+    padding:3px;
+}
+
+.panel {
+    background:white;
+    padding:18px;
+    border-radius:16px;
+    box-shadow:0 10px 25px rgba(0,0,0,0.08);
+}
+
+.keypad {
+    margin-top:15px;
+    display:grid;
+    grid-template-columns:repeat(9,1fr);
+    gap:10px;
+}
+
+.keypad button {
+    height:50px;
+    border:none;
+    border-radius:10px;
+}
+
+.keypad button:active {
+    transform:scale(.9);
+    background:#3b82f6;
+    color:white;
+}
+
+.active-mode {
+    background:#3b82f6 !important;
+    color:white !important;
+}
+
+/* RESPONSIVE */
+@media (max-width: 768px){
+    .container-app { grid-template-columns:1fr; }
+    .panel { order:-1; }
+    .keypad { grid-template-columns:repeat(3,1fr); }
+    .keypad button { height:60px; font-size:18px; }
+}
+</style>
+</head>
+
+<body class="p-3">
+
+<h2 class="text-center mb-3">🧩 Sudoku PRO</h2>
+
+<div class="container-app">
+
+<div>
+    <div id="board" class="sudoku"></div>
+
+    <div class="keypad">
+        <button onclick="ponerNumero(1)">1</button>
+        <button onclick="ponerNumero(2)">2</button>
+        <button onclick="ponerNumero(3)">3</button>
+        <button onclick="ponerNumero(4)">4</button>
+        <button onclick="ponerNumero(5)">5</button>
+        <button onclick="ponerNumero(6)">6</button>
+        <button onclick="ponerNumero(7)">7</button>
+        <button onclick="ponerNumero(8)">8</button>
+        <button onclick="ponerNumero(9)">9</button>
+    </div>
+
+    <div class="mt-2 text-center">
+        <button class="btn btn-danger" onclick="borrar()">Borrar</button>
+        <button id="btnNotas" class="btn btn-secondary" onclick="toggleNotas()">Notas OFF</button>
+        <button class="btn btn-warning" onclick="pista()">Pista 💡</button>
+        <button class="btn btn-success" onclick="validar()">Validar</button>
+    </div>
+</div>
+
+<div class="panel">
+    <select id="nivel" class="form-select mb-2">
+        <option value="facil">Fácil</option>
+        <option value="medio">Medio</option>
+        <option value="dificil">Difícil</option>
+    </select>
+
+    <!-- BOTONES -->
+    <div class="d-flex gap-2 mb-2">
+        <button class="btn btn-primary w-50" onclick="nuevoSudoku()">Nuevo</button>
+        <button id="btnIniciar" class="btn btn-success w-50" onclick="iniciarPartida()">Iniciar Partida</button>
+    </div>
+
+    <div class="alert alert-success text-center mt-3">
+        ⏱️ <span id="timer">00:00</span>
+    </div>
+</div>
+
+</div>
+
+<script>
+// CONFIG
+const niveles={facil:35,medio:45,dificil:55};
+let selectedCell=null;
+let modoNotas=false;
+let solucionGlobal=[];
+
+// TIMER CONTROL
+let segundos=0,intervalo;
+let juegoIniciado=false;
+
+// VIBRACIÓN
+function vibrar(tipo="suave"){
+    if(!navigator.vibrate) return;
+    if(tipo==="error") navigator.vibrate([100,50,100]);
+    else navigator.vibrate(30);
+}
+
+// TIMER
+function iniciarTimer(){
+    clearInterval(intervalo);
+    segundos=0;
+    juegoIniciado=true;
+
+    document.getElementById("btnIniciar").disabled=true;
+
+    intervalo=setInterval(()=>{
+        segundos++;
+        let m=String(Math.floor(segundos/60)).padStart(2,'0');
+        let s=String(segundos%60).padStart(2,'0');
+        timer.textContent=`${m}:${s}`;
+    },1000);
+}
+
+// CUENTA REGRESIVA
+function iniciarPartida(){
+    if(juegoIniciado) return;
+
+    let contador = document.getElementById("timer");
+    let secuencia = ["3","2","1","¡GO!"];
+    let i=0;
+
+    contador.textContent = secuencia[i];
+
+    let intervaloCuenta=setInterval(()=>{
+        i++;
+        if(i<secuencia.length){
+            contador.textContent = secuencia[i];
+        }else{
+            clearInterval(intervaloCuenta);
+            iniciarTimer();
+        }
+    },800);
+}
+
+// GENERADOR
+function shuffle(a){return a.sort(()=>Math.random()-0.5);}
+
+function esValido(b,r,c,n){
+    for(let i=0;i<9;i++){
+        if(b[r][i]==n||b[i][c]==n)return false;
+        let rr=3*Math.floor(r/3)+Math.floor(i/3);
+        let cc=3*Math.floor(c/3)+(i%3);
+        if(b[rr][cc]==n)return false;
+    }
+    return true;
+}
+
+function generarCompleto(b){
+    for(let r=0;r<9;r++){
+        for(let c=0;c<9;c++){
+            if(b[r][c]==0){
+                let nums=shuffle([1,2,3,4,5,6,7,8,9]);
+                for(let n of nums){
+                    if(esValido(b,r,c,n)){
+                        b[r][c]=n;
+                        if(generarCompleto(b))return true;
+                        b[r][c]=0;
+                    }
+                }
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+function contarSoluciones(b){
+    let count=0;
+    function solve(){
+        for(let r=0;r<9;r++){
+            for(let c=0;c<9;c++){
+                if(b[r][c]==0){
+                    for(let n=1;n<=9;n++){
+                        if(esValido(b,r,c,n)){
+                            b[r][c]=n;
+                            solve();
+                            b[r][c]=0;
+                        }
+                    }
+                    return;
+                }
+            }
+        }
+        count++;
+    }
+    solve();
+    return count;
+}
+
+function generarPuzzle(b,dif){
+    let intentos=dif;
+    while(intentos>0){
+        let r=Math.random()*9|0;
+        let c=Math.random()*9|0;
+        if(b[r][c]!=0){
+            let backup=b[r][c];
+            b[r][c]=0;
+            let copy=b.map(f=>[...f]);
+            if(contarSoluciones(copy)!=1){
+                b[r][c]=backup;
+                intentos--;
+            }
+        }
+    }
+}
+
+// UI
+const boardHTML=document.getElementById("board");
+
+function render(b){
+    boardHTML.innerHTML="";
+    b.forEach((row,i)=>{
+        row.forEach((val,j)=>{
+            let d=document.createElement("div");
+            d.className="cell";
+            d.dataset.row=i;
+            d.dataset.col=j;
+
+            if(val!==0){
+                d.textContent=val;
+                d.classList.add("fixed");
+            }
+
+            d.onclick=()=>selectCell(d);
+            boardHTML.appendChild(d);
+        });
+    });
+}
+
+// SELECCIÓN
+function selectCell(cell){
+    if(cell.classList.contains("fixed")) return;
+
+    document.querySelectorAll(".cell").forEach(c=>{
+        c.classList.remove("selected","highlight","block");
+    });
+
+    let r=cell.dataset.row;
+    let c=cell.dataset.col;
+
+    document.querySelectorAll(".cell").forEach(el=>{
+        let rr=el.dataset.row;
+        let cc=el.dataset.col;
+
+        if(rr==r || cc==c) el.classList.add("highlight");
+
+        if(Math.floor(rr/3)==Math.floor(r/3) &&
+           Math.floor(cc/3)==Math.floor(c/3)){
+            el.classList.add("block");
+        }
+    });
+
+    cell.classList.add("selected");
+    selectedCell=cell;
+    vibrar();
+}
+
+// ERRORES
+function detectarErrores(){
+    let cells=document.querySelectorAll(".cell");
+    cells.forEach(c=>c.classList.remove("error"));
+
+    let hayError=false;
+
+    cells.forEach(c=>{
+        let val=c.textContent;
+        if(!val || c.querySelector(".notes")) return;
+
+        let r=c.dataset.row;
+        let col=c.dataset.col;
+
+        if(parseInt(val)!==solucionGlobal[r][col]){
+            c.classList.add("error");
+            hayError=true;
+        }
+    });
+
+    if(hayError) vibrar("error");
+}
+
+// NOTAS
+function toggleNotas(){
+    modoNotas=!modoNotas;
+    btnNotas.textContent=modoNotas?"Notas ON":"Notas OFF";
+    btnNotas.classList.toggle("active-mode");
+}
+
+function ponerNumero(n){
+    if(!selectedCell) return;
+
+    if(modoNotas){
+        let notes=selectedCell.querySelector(".notes");
+
+        if(!notes){
+            notes=document.createElement("div");
+            notes.className="notes";
+            for(let i=1;i<=9;i++){
+                let s=document.createElement("span");
+                notes.appendChild(s);
+            }
+            selectedCell.innerHTML="";
+            selectedCell.appendChild(notes);
+        }
+
+        let spans=notes.querySelectorAll("span");
+        spans[n-1].textContent = spans[n-1].textContent ? "" : n;
+
+    } else {
+        selectedCell.innerHTML=n;
+        selectedCell.classList.add("filled");
+        setTimeout(()=>selectedCell.classList.remove("filled"),200);
+    }
+
+    detectarErrores();
+}
+
+// PISTA
+function pista(){
+    let cells=[...document.querySelectorAll(".cell")];
+
+    let candidatos=cells.filter(c=>{
+        let val=c.textContent;
+        let r=c.dataset.row;
+        let col=c.dataset.col;
+
+        if(!val || c.querySelector(".notes")) return true;
+        return parseInt(val)!==solucionGlobal[r][col];
+    });
+
+    if(candidatos.length===0){
+        alert("✅ Todo correcto");
+        return;
+    }
+
+    let cell=candidatos[Math.floor(Math.random()*candidatos.length)];
+
+    let r=cell.dataset.row;
+    let col=cell.dataset.col;
+
+    cell.innerHTML=solucionGlobal[r][col];
+    cell.classList.add("filled");
+
+    setTimeout(()=>cell.classList.remove("filled"),200);
+
+    vibrar();
+    detectarErrores();
+}
+
+// VALIDAR
+function validar(){
+    let cells=document.querySelectorAll(".cell");
+
+    let incompleto=false;
+    let errores=0;
+
+    cells.forEach(c=>{
+        c.classList.remove("error");
+
+        let val=c.textContent;
+
+        if(!val || c.querySelector(".notes")){
+            incompleto=true;
+            return;
+        }
+
+        let r=c.dataset.row;
+        let col=c.dataset.col;
+
+        if(parseInt(val)!==solucionGlobal[r][col]){
+            c.classList.add("error");
+            errores++;
+        }
+    });
+
+    if(errores>0){
+        vibrar("error");
+        alert("❌ Hay números incorrectos");
+        return;
+    }
+
+    if(incompleto){
+        alert("⚠️ Aún falta completar el sudoku");
+        return;
+    }
+
+    alert("🎉 ¡Sudoku perfecto!");
+    clearInterval(intervalo);
+}
+
+// BORRAR
+function borrar(){
+    if(!selectedCell)return;
+    selectedCell.innerHTML="";
+    detectarErrores();
+}
+
+// NUEVO
+function nuevoSudoku(){
+    let b=Array.from({length:9},()=>Array(9).fill(0));
+
+    generarCompleto(b);
+    solucionGlobal=b.map(f=>[...f]);
+
+    generarPuzzle(b,niveles[nivel.value]);
+    render(b);
+
+    clearInterval(intervalo);
+    segundos=0;
+    juegoIniciado=false;
+
+    timer.textContent="00:00";
+    document.getElementById("btnIniciar").disabled=false;
+}
+
+// INIT
+nuevoSudoku();
+</script>
+
+</body>
+</html>
